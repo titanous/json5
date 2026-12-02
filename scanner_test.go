@@ -123,3 +123,43 @@ func genMap(n int) map[string]interface{} {
 	}
 	return x
 }
+
+// Comments that must be closed before EOF, and comments that may end there.
+func TestScannerCommentEOF(t *testing.T) {
+	const wantMsg = "unexpected end of JSON input"
+	tests := []struct {
+		in      string
+		wantErr bool
+	}{
+		{in: `{"a": 1} /* open`, wantErr: true},
+		{in: `{"a": 1} /*/`, wantErr: true},
+		{in: `{"a": 1} /* * /`, wantErr: true},
+		{in: `{"a": 1} /* a*b/`, wantErr: true},
+		{in: `{"a": 1} /`, wantErr: true},
+		{in: `1 /`, wantErr: true},
+		{in: `1/`, wantErr: true},
+		{in: `[1] /`, wantErr: true},
+		{in: `{"a": 1} /* c */ /`, wantErr: true},
+		{in: `[1 /* a * b / c */]`, wantErr: false},
+		{in: `{"a": 1} /* c */`, wantErr: false},
+		{in: `1 /* c */`, wantErr: false},
+		{in: `1 /**/`, wantErr: false},
+		{in: `1 /***/`, wantErr: false},
+		{in: `1 // x`, wantErr: false},
+	}
+	for _, tt := range tests {
+		var scan scanner
+		err := checkValid([]byte(tt.in), &scan)
+		if tt.wantErr {
+			if err == nil {
+				t.Errorf("checkValid(%q) succeeded, want error", tt.in)
+			} else if err.Error() != wantMsg {
+				t.Errorf("checkValid(%q) = %q, want %q", tt.in, err.Error(), wantMsg)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("checkValid(%q) unexpected error: %v", tt.in, err)
+		}
+	}
+}

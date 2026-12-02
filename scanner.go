@@ -94,6 +94,9 @@ type scanner struct {
 	// Reached end of top-level value.
 	endTop bool
 
+	// inComment is set while inside a comment that must be closed before EOF.
+	inComment bool
+
 	// Stack of what we're in the middle of - array values, object keys, object values.
 	parseState []int
 
@@ -152,6 +155,7 @@ func (s *scanner) reset() {
 	s.err = nil
 	s.redo = false
 	s.endTop = false
+	s.inComment = false
 }
 
 // eof tells the scanner that the end of input has been reached.
@@ -160,10 +164,18 @@ func (s *scanner) eof() int {
 	if s.err != nil {
 		return scanError
 	}
+	if s.inComment {
+		s.err = &SyntaxError{"unexpected end of JSON input", s.bytes}
+		return scanError
+	}
 	if s.endTop {
 		return scanEnd
 	}
 	s.step(s, ' ')
+	if s.inComment {
+		s.err = &SyntaxError{"unexpected end of JSON input", s.bytes}
+		return scanError
+	}
 	if s.endTop {
 		return scanEnd
 	}
@@ -270,10 +282,13 @@ func stateBeginValue(s *scanner, c byte) int {
 
 func stateBeginComment(s *scanner, c byte) int {
 	if c == '/' {
+		// A line comment may end at EOF.
+		s.inComment = false
 		s.step = stateInLineComment
 		return scanSkipSpace
 	}
 	if c == '*' {
+		s.inComment = true
 		s.step = stateInBlockComment
 		return scanSkipSpace
 	}
@@ -308,9 +323,15 @@ func stateInBlockComment(s *scanner, c byte) int {
 }
 
 func stateMaybeEndBlockComment(s *scanner, c byte) int {
-	if c == '/' {
+	switch c {
+	case '/':
+		s.inComment = false
 		s.step = s.commentEndStep
 		s.commentEndStep = nil
+	case '*':
+	default:
+		// '*' followed by anything but '/' or '*' is still inside the comment.
+		s.step = stateInBlockComment
 	}
 	return scanSkipSpace
 }
@@ -438,6 +459,7 @@ func stateEndTop(s *scanner, c byte) int {
 	if c == '/' {
 		s.step = stateBeginComment
 		s.commentEndStep = stateEndTop
+		s.inComment = true
 		return scanSkipSpace
 	}
 	if c != ' ' && c != '\t' && c != '\r' && c != '\n' {

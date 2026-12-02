@@ -276,6 +276,14 @@ var unmarshalTests = []unmarshalTest{
 	{in: "\t -5 \n", ptr: new(int16), out: int16(-5)},
 	{in: "\t \"a\\u1234\" \n", ptr: new(string), out: "a\u1234"},
 
+	// Trailing comments are whitespace. A // comment may end at EOF.
+	{in: `{"a": 1} /* c */`, ptr: new(interface{}), out: map[string]interface{}{"a": float64(1)}},
+	{in: `1 /* c */`, ptr: new(int), out: 1},
+	{in: `1 /**/`, ptr: new(int), out: 1},
+	{in: `1 /***/`, ptr: new(int), out: 1},
+	{in: `1 // x`, ptr: new(int), out: 1},
+	{in: `[1 /* a * b / c */]`, ptr: new([]int), out: []int{1}},
+
 	// Z has a "-" tag.
 	{in: `{"Y": 1, "Z": 2}`, ptr: new(T), out: T{Y: 1}},
 	{in: `{"Y": 1, "Z": 2}`, ptr: new(T), err: fmt.Errorf("json: unknown field \"Z\""), disallowUnknownFields: true},
@@ -1191,6 +1199,16 @@ var unmarshalSyntaxTests = []string{
 	`[1,2,3`,
 	`{"key":1`,
 	`{"key":1,`,
+	// Block comments must end with */. A lone / after a value is not a comment.
+	`{"a": 1} /* open`,
+	`{"a": 1} /*/`,
+	`{"a": 1} /* * /`,
+	`{"a": 1} /* a*b/`,
+	`{"a": 1} /`,
+	`1 /`,
+	`1/`,
+	`[1] /`,
+	`{"a": 1} /* c */ /`,
 }
 
 func TestUnmarshalSyntax(t *testing.T) {
